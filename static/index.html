@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en-IE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#06141f">
+  <meta name="description" content="Currach: a daily Irish trivia voyage. Seven questions, 25 seconds each. The rarer your answer, the further you sail.">
+  <title>Currach · the daily voyage</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛶</text></svg>">
+  <link rel="stylesheet" href="/style.css?v=4">
+</head>
+<body>
+  <div class="sky" aria-hidden="true"></div>
+  <div class="waves" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <main class="app">
+    <header class="top">
+      <button class="icon-btn" id="btn-help" aria-label="How to play">?</button>
+      <div class="brand">
+        <h1>C U R R A C H</h1>
+        <p class="tag">the daily voyage · <span lang="ga">turas an lae</span></p>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="btn-leagues" aria-label="Leagues">🏆</button>
+        <button class="icon-btn" id="btn-archive" aria-label="Past voyages">⚓</button>
+      </div>
+    </header>
+
+    <section class="voyage" aria-label="Today's route">
+      <div class="voyage-head">
+        <span id="journey-no">Voyage</span>
+        <span id="route-name"></span>
+        <span id="km-total" class="km">0 km</span>
+      </div>
+      <svg id="map" viewBox="0 0 1000 170" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Route map">
+        <path id="route-path" d="M40 110 C 160 40, 260 150, 380 95 S 600 40, 700 100 S 880 150, 960 70" fill="none"/>
+        <path id="route-done" d="M40 110 C 160 40, 260 150, 380 95 S 600 40, 700 100 S 880 150, 960 70" fill="none"/>
+        <g id="stops"></g>
+        <text id="boat" font-size="38" text-anchor="middle" dominant-baseline="central">🛶</text>
+      </svg>
+    </section>
+
+    <!-- Name -->
+    <section id="screen-name" class="card screen hidden">
+      <h2 id="name-title">What should we call you?</h2>
+      <p class="note" id="name-note">Your name is saved on this device, so the game knows you when you come back. It shows on any league you join.</p>
+      <form id="name-form" autocomplete="nickname">
+        <input id="player-name" type="text" maxlength="24" placeholder="Your name" aria-label="Your name">
+        <button class="primary" type="submit">That's me</button>
+      </form>
+      <p class="fine err" id="name-err"></p>
+    </section>
+
+    <!-- Intro -->
+    <section id="screen-intro" class="card screen hidden">
+      <p class="hello hidden" id="hello"></p>
+      <h2 id="intro-title">Seven questions. One voyage.</h2>
+      <ul class="rules">
+        <li>Every question has lots of right answers.</li>
+        <li>Give one that few others will think of.</li>
+        <li>The rarer it is, the rarer the creature you spot and the further you sail.</li>
+        <li>25 seconds each. Wrong answers cost nothing, so keep trying.</li>
+      </ul>
+      <div class="tier-strip" id="tier-strip"></div>
+      <button class="primary" id="btn-start">Set sail</button>
+      <p class="fine" id="intro-fine">Same seven questions for everyone. A new voyage every midnight, Irish time.</p>
+    </section>
+
+    <!-- Play -->
+    <section id="screen-play" class="card screen hidden">
+      <div class="q-meta">
+        <span class="chip" id="q-cat"></span>
+        <span><span id="q-count"></span> · <b id="timer-num">25</b>s</span>
+      </div>
+      <div class="timer"><div class="timer-fill" id="timer-fill"></div></div>
+      <h2 class="prompt" id="q-prompt"></h2>
+      <p class="note" id="q-note"></p>
+      <form id="guess-form" autocomplete="off">
+        <input id="guess" type="text" inputmode="text" autocapitalize="words" spellcheck="false" maxlength="80" placeholder="Type an answer…" aria-label="Your answer">
+        <button class="primary" type="submit" id="btn-send">Send</button>
+      </form>
+      <div class="feedback" id="feedback" aria-live="polite"></div>
+      <div class="reveal hidden" id="reveal">
+        <div class="reveal-emoji" id="reveal-emoji"></div>
+        <div class="reveal-text">
+          <div class="reveal-answer" id="reveal-answer"></div>
+          <div class="reveal-creature" id="reveal-creature"></div>
+        </div>
+        <div class="reveal-km" id="reveal-km"></div>
+      </div>
+    </section>
+
+    <!-- Results -->
+    <section id="screen-results" class="screen hidden">
+      <div class="card result-hero">
+        <p class="eyebrow" id="res-eyebrow">Voyage complete</p>
+        <div class="big-km" id="res-km">0 km</div>
+        <p id="res-reached"></p>
+        <div class="trail" id="res-trail"></div>
+        <div class="row-btns">
+          <button class="primary" id="btn-share">Share</button>
+          <button class="ghost" id="btn-leagues2">Leagues</button>
+          <button class="ghost" id="btn-archive2">Past voyages</button>
+        </div>
+        <p class="fine" id="res-next"></p>
+      </div>
+      <div class="card stats" id="stats"></div>
+      <h3 class="section-title">What Ireland said</h3>
+      <div id="res-list"></div>
+    </section>
+  </main>
+
+  <!-- Help -->
+  <dialog id="dlg-help">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <h2>How to play</h2>
+    <p>Each day has one voyage along a stretch of Irish coast, with the same seven questions for everyone, one from each subject: Irish life, Geography, Music &amp; entertainment, History, Sport, Culture &amp; language, and General knowledge.</p>
+    <p>Each question asks for one thing out of many. Type an answer and send it. If it's on the list, it's yours: you see the creature it spotted and how far it took you. Your first right answer is the one you keep.</p>
+    <p>If it isn't on the list, nothing is lost. Try again until the 25 seconds are up. If time runs out, the currach drifts and you stay where you are for that question.</p>
+    <p>Spelling needn't be perfect. Capitals, fadas, apostrophes and a "the" make no difference, and a near miss brings up "Did you mean…?". For people, a surname on its own counts when only one person on the list has it.</p>
+    <h3>How far an answer takes you</h3>
+    <div id="help-tiers"></div>
+    <p>Seven questions at 100 km each make 700 km the furthest a voyage can go. Rarity is an estimate of how many players would give that answer, so it's worth the same to the first player of the day as to the last.</p>
+    <h3>Leagues</h3>
+    <p>A league is a table for family, friends or work. Start one and share its link; anyone who opens the link joins with their own name. The table shows today, this week and this month. Today's scores appear once you've finished today's voyage yourself. Only the day's own voyage counts, not one played later from the log.</p>
+  </dialog>
+
+  <!-- Leagues -->
+  <dialog id="dlg-leagues" class="leagues-dlg">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <div id="leagues-home">
+      <h2>Leagues</h2>
+      <p class="fine left">A table for family, friends or the people you work with.</p>
+      <ul id="league-list" class="league-list"></ul>
+      <form id="league-create" class="stack">
+        <input id="league-name" maxlength="32" placeholder="New league name, e.g. The Family" aria-label="League name">
+        <button class="primary" type="submit">Start a league</button>
+      </form>
+      <form id="league-join" class="stack">
+        <input id="league-code" maxlength="8" placeholder="Invite code" aria-label="Invite code" autocapitalize="characters">
+        <button class="ghost" type="submit">Join</button>
+      </form>
+      <p class="fine err" id="league-err"></p>
+    </div>
+    <div id="league-view" class="hidden">
+      <button class="linkish" id="league-back" type="button">← All leagues</button>
+      <h2 id="league-title"></h2>
+      <div class="invite">
+        <span>Invite code <b id="league-code-show"></b></span>
+        <button class="ghost" type="button" id="league-copy">Copy invite link</button>
+      </div>
+      <div class="periods" id="league-periods">
+        <button type="button" data-period="day" class="active">Today</button>
+        <button type="button" data-period="week">This week</button>
+        <button type="button" data-period="month">This month</button>
+      </div>
+      <p class="fine left" id="league-note"></p>
+      <table class="board" id="league-board">
+        <thead><tr><th></th><th>Name</th><th>km</th><th>Days</th><th>Wins</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <button class="ghost danger-btn" type="button" id="league-leave">Leave league</button>
+    </div>
+  </dialog>
+
+  <!-- Archive -->
+  <dialog id="dlg-archive">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <h2>Past voyages</h2>
+    <p class="fine">Missed a day? Sail any voyage from the log.</p>
+    <ul id="archive-list" class="archive"></ul>
+  </dialog>
+
+  <div class="toast" id="toast"></div>
+  <script src="/app.js?v=4"></script>
+</body>
+</html>

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en-IE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Currach · admin</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚓</text></svg>">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+  <div class="sky" aria-hidden="true"></div>
+
+  <section id="login" class="login hidden">
+    <form class="card" id="login-form">
+      <h2>⚓ Currach admin</h2>
+      <input id="username" placeholder="Username" autocomplete="username" value="admin" autofocus>
+      <input type="password" id="password" placeholder="Password" autocomplete="current-password">
+      <button class="primary" type="submit">Log in</button>
+      <p class="err" id="login-err"></p>
+    </form>
+  </section>
+
+  <main id="admin" class="admin hidden">
+    <header class="admin-top">
+      <h1>C U R R A C H <small>admin</small></h1>
+      <nav>
+        <button class="tab active" data-tab="overview">Overview</button>
+        <button class="tab" data-tab="questions">Questions</button>
+        <button class="tab" data-tab="users">Admin Users</button>
+        <a class="tab" href="/" target="_blank">Play ↗</a>
+        <button class="tab" id="logout">Log out</button>
+      </nav>
+    </header>
+
+    <!-- Overview -->
+    <section id="tab-overview" class="tab-panel">
+      <div class="kpis" id="kpis"></div>
+      <div class="grid2">
+        <div class="card">
+          <h3>Voyages</h3>
+          <table class="tbl" id="days-table">
+            <thead><tr><th>#</th><th>Date</th><th>Route</th><th>Players</th><th>Finished</th><th>Avg km</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3>Tomorrow's questions <small class="muted">(will change if you add or retire questions)</small></h3>
+          <ol class="tomorrow" id="tomorrow"></ol>
+          <h3>Question stock</h3>
+          <table class="tbl" id="stock"><thead><tr><th>Category</th><th>Active</th><th>Not yet used</th></tr></thead><tbody></tbody></table>
+        </div>
+      </div>
+      <div id="day-detail"></div>
+    </section>
+
+    <!-- Questions -->
+    <section id="tab-questions" class="tab-panel hidden">
+      <div class="toolbar">
+        <select id="q-cat"></select>
+        <input id="q-search" type="search" placeholder="Search questions or answers…">
+        <label class="chk"><input type="checkbox" id="q-retired"> Show retired</label>
+        <button class="primary" id="q-new">+ New question</button>
+      </div>
+      <div id="q-list"></div>
+    </section>
+
+    <!-- Admin users -->
+    <section id="tab-users" class="tab-panel hidden">
+      <div class="grid2">
+        <div class="card">
+          <h3>Admins</h3>
+          <p class="muted">Anyone here can add questions and answers.</p>
+          <ul class="user-list" id="user-list"></ul>
+          <form id="user-add" class="stack-form">
+            <input id="new-user" placeholder="New username" autocomplete="off">
+            <input id="new-pass" type="password" placeholder="Password, at least 8 characters" autocomplete="new-password">
+            <button class="primary" type="submit">Add admin</button>
+          </form>
+          <p class="err" id="user-err"></p>
+        </div>
+        <div class="card">
+          <h3>Change password</h3>
+          <p class="muted" id="who"></p>
+          <form id="pass-form" class="stack-form">
+            <input id="pass-current" type="password" placeholder="Current password" autocomplete="current-password">
+            <input id="pass-new" type="password" placeholder="New password" autocomplete="new-password">
+            <input id="pass-again" type="password" placeholder="New password again" autocomplete="new-password">
+            <button class="primary" type="submit">Change password</button>
+          </form>
+          <p class="err" id="pass-err"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="editor" class="editor">
+    <form id="editor-form" method="dialog">
+      <button class="close" type="button" id="ed-close" aria-label="Close">×</button>
+      <h2 id="ed-title">Edit question</h2>
+      <div class="ed-row">
+        <label>Category <select id="ed-cat"></select></label>
+        <span class="muted" id="ed-id"></span>
+      </div>
+      <label>Question <input id="ed-q" required placeholder="Name a …"></label>
+      <label>Note under the question <input id="ed-note" placeholder="What counts, e.g. 'Past or present, North or South.'"></label>
+      <div class="ed-row">
+        <label class="chk"><input type="checkbox" id="ed-people"> People question (a surname alone counts if unique)</label>
+      </div>
+      <label>Ignorable words <input id="ed-opt" placeholder="e.g. county, co, river (comma separated)"></label>
+      <label>Answers <span class="muted">— one per line: <code>Name|alias|alias:tier</code>, tier 1 (common, 10 km) to 6 (rare, 100 km)</span>
+        <textarea id="ed-a" rows="14" spellcheck="false"></textarea>
+      </label>
+      <div class="tier-key" id="tier-key"></div>
+      <label>Near misses <span class="muted">— one per line: <code>wrong guess = why it doesn't count</code></span>
+        <textarea id="ed-miss" rows="4" spellcheck="false"></textarea>
+      </label>
+      <p class="err" id="ed-err"></p>
+      <div class="ed-actions">
+        <button class="ghost danger" type="button" id="ed-retire">Retire</button>
+        <span class="spacer"></span>
+        <button class="ghost" type="button" id="ed-cancel">Cancel</button>
+        <button class="primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast"></div>
+  <script src="/admin.js"></script>
+</body>
+</html>

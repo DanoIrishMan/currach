@@ -1,0 +1,6 @@
+.env
+data/
+__pycache__/
+*.pyc
+questions.backup.json
+questions-before-expand-20261229.json
