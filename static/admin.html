@@ -28,6 +28,7 @@
       <nav>
         <button class="tab active" data-tab="overview">Overview</button>
         <button class="tab" data-tab="questions">Questions</button>
+        <button class="tab" data-tab="suggestions">Suggestions</button>
         <button class="tab" data-tab="users">Admin Users</button>
         <a class="tab" href="/" target="_blank">Play ↗</a>
         <button class="tab" id="logout">Log out</button>
@@ -64,6 +65,15 @@
         <button class="primary" id="q-new">+ New question</button>
       </div>
       <div id="q-list"></div>
+    </section>
+
+    <!-- Suggestions -->
+    <section id="tab-suggestions" class="tab-panel hidden">
+      <div class="card">
+        <h3>Question suggestions</h3>
+        <p class="muted">Players can send these after they finish a voyage.</p>
+        <div id="suggestion-list"></div>
+      </div>
     </section>
 
     <!-- Admin users -->

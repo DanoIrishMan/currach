@@ -26,6 +26,7 @@ ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 LAUNCH = dt.date(2026, 12, 29)
 SECONDS = 25
 SESSION_SECONDS = 7 * 24 * 3600
+PLAYER_SESSION_SECONDS = 90 * 24 * 3600
 
 TIERS = {
     1: {"name": "Herring Gull", "emoji": "🐦", "km": 10, "odds": "1 in 5 players or more"},
@@ -334,6 +335,10 @@ db("CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, name TEXT, created 
 db("CREATE TABLE IF NOT EXISTS leagues (code TEXT PRIMARY KEY, name TEXT, owner TEXT, created INTEGER)", write=True)
 db("CREATE TABLE IF NOT EXISTS league_members (code TEXT, player TEXT, joined INTEGER, PRIMARY KEY (code, player))", write=True)
 db("CREATE TABLE IF NOT EXISTS admins (username TEXT PRIMARY KEY, salt TEXT, pw TEXT, created INTEGER)", write=True)
+db("CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY, player TEXT UNIQUE, salt TEXT, pw TEXT, created INTEGER)", write=True)
+db("CREATE TABLE IF NOT EXISTS player_sessions (token TEXT PRIMARY KEY, player TEXT, exp INTEGER)", write=True)
+db("CREATE TABLE IF NOT EXISTS suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, player TEXT, name TEXT,"
+   " text TEXT, category TEXT, created INTEGER, status TEXT)", write=True)
 
 
 def questions_for(n):
@@ -447,7 +452,68 @@ def handle_results(n, player):
             "yours": play_info(mine[slot]) if slot in mine else None,
             "answers": answers,
         })
-    return 200, {"day": n, "results": out}
+    return 200, {"day": n, "results": out, "spread": day_spread(n, player)}
+
+
+def day_spread(n, player):
+    scores = []
+    mine = None
+    for pid, km, count in db(
+            "SELECT player, SUM(km), COUNT(*) FROM plays WHERE day=? GROUP BY player", (n,)):
+        if count == 7:
+            scores.append(km)
+            if pid == player:
+                mine = km
+    if mine is None or not scores:
+        return {"players": len(scores), "betterThan": None, "scores": scores}
+    below = sum(1 for km in scores if km < mine)
+    return {"players": len(scores), "betterThan": round(100 * below / len(scores)), "scores": scores}
+
+
+def handle_suggest(body):
+    pid = body.get("player", "")
+    text = re.sub(r"\s+", " ", str(body.get("text", ""))).strip()
+    category = str(body.get("category", "")).strip()
+    day = body.get("day")
+    if not PLAYER_RE.match(pid) or not valid_day(day):
+        return 400, {"error": "bad request"}
+    if not player_name(pid):
+        return 400, {"error": "Pick a name first."}
+    played = db("SELECT COUNT(*) FROM plays WHERE day=? AND player=?", (day, pid))[0][0]
+    if played < 7:
+        return 400, {"error": "Finish the voyage before suggesting a question."}
+    if not 8 <= len(text) <= 180:
+        return 400, {"error": "Suggestions need 8 to 180 characters."}
+    if category and category not in CAT_NAMES:
+        return 400, {"error": "Pick a category, or leave it blank."}
+    recent = db("SELECT COUNT(*) FROM suggestions WHERE player=? AND created>?",
+                (pid, int(time.time()) - 86400))[0][0]
+    if recent >= 5:
+        return 400, {"error": "That's enough suggestions for today."}
+    db("INSERT INTO suggestions (player, name, text, category, created, status) VALUES (?,?,?,?,?,?)",
+       (pid, player_name(pid), text, category, int(time.time()), "open"), write=True)
+    return 200, {"ok": True}
+
+
+def admin_suggestions():
+    rows = db("SELECT id, name, text, category, created, status FROM suggestions ORDER BY id DESC")
+    return 200, {"suggestions": [
+        {"id": i, "name": n, "text": t, "category": CAT_NAMES.get(c, ""), "created": ts, "status": st}
+        for i, n, t, c, ts, st in rows
+    ]}
+
+
+def admin_suggestion_status(body):
+    sid, action = body.get("id"), body.get("action")
+    if not db("SELECT 1 FROM suggestions WHERE id=?", (sid,)):
+        return 404, {"error": "No such suggestion."}
+    if action == "dismiss":
+        db("UPDATE suggestions SET status=? WHERE id=?", ("dismissed", sid), write=True)
+    elif action == "restore":
+        db("UPDATE suggestions SET status=? WHERE id=?", ("open", sid), write=True)
+    else:
+        return 400, {"error": "Unknown action."}
+    return 200, {"ok": True}
 
 
 def handle_archive():
@@ -504,6 +570,27 @@ def handle_set_name(body):
     db("INSERT INTO players (id, name, created) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name",
        (pid, name, int(time.time())), write=True)
     return 200, {"name": name}
+
+
+def handle_progress(n, player):
+    if not valid_day(n) or not PLAYER_RE.match(player or ""):
+        return 400, {"error": "bad request"}
+    plays = []
+    for slot, answer, tier, km in db(
+            "SELECT slot, answer, tier, km FROM plays WHERE day=? AND player=? ORDER BY slot", (n, player)):
+        plays.append({"slot": slot, **play_info((answer, tier, km))})
+    return 200, {"day": n, "plays": plays}
+
+
+def handle_stats(player):
+    if not PLAYER_RE.match(player or ""):
+        return 400, {"error": "bad request"}
+    scores = {}
+    for day, km, ts, n in db(
+            "SELECT day, SUM(km), MAX(ts), COUNT(*) FROM plays WHERE player=? GROUP BY day", (player,)):
+        if n == 7 and ireland_date_of(ts) == day_date(day):
+            scores[str(day)] = km
+    return 200, {"scores": scores}
 
 
 def ireland_date_of(ts):
@@ -700,6 +787,126 @@ def handle_league(code, pid, period):
         "todayHidden": not viewer_done and today in days,
         "rows": rows,
     }
+
+
+# ---------- Player accounts ----------
+
+EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
+PLAYER_FAILED = {}
+
+
+def clean_email(text):
+    email = str(text or "").strip().lower()
+    if not EMAIL_RE.fullmatch(email) or len(email) > 120:
+        return None
+    return email
+
+
+def account_for_player(pid):
+    rows = db("SELECT email FROM accounts WHERE player=?", (pid,))
+    return rows[0][0] if rows else None
+
+
+def new_player_session(pid):
+    token = secrets.token_urlsafe(32)
+    exp = int(time.time()) + PLAYER_SESSION_SECONDS
+    db("DELETE FROM player_sessions WHERE exp<?", (int(time.time()),), write=True)
+    db("INSERT INTO player_sessions VALUES (?,?,?)", (token, pid, exp), write=True)
+    return token
+
+
+def player_from_token(token):
+    if not token:
+        return None
+    rows = db("SELECT player, exp FROM player_sessions WHERE token=?", (token,))
+    if not rows or rows[0][1] < time.time():
+        if rows:
+            db("DELETE FROM player_sessions WHERE token=?", (token,), write=True)
+        return None
+    return rows[0][0]
+
+
+def account_payload(pid):
+    email = account_for_player(pid) if pid else None
+    return {
+        "signedIn": bool(email),
+        "email": email,
+        "player": pid if email else None,
+        "name": player_name(pid) if email else None,
+    }
+
+
+def too_many_attempts(bucket, ip):
+    now = time.time()
+    recent = [t for t in bucket.get(ip, []) if now - t < 900]
+    bucket[ip] = recent
+    return len(recent) >= 8
+
+
+def note_failure(bucket, ip):
+    bucket.setdefault(ip, []).append(time.time())
+
+
+def handle_account_register(body, ip):
+    if too_many_attempts(PLAYER_FAILED, ip):
+        return 429, {"error": "Too many attempts. Try again in 15 minutes."}, None
+    pid = body.get("player", "")
+    email = clean_email(body.get("email"))
+    password = str(body.get("password", ""))
+    if not PLAYER_RE.match(pid):
+        return 400, {"error": "bad request"}, None
+    if not player_name(pid):
+        return 400, {"error": "Pick a name first."}, None
+    if not email:
+        return 400, {"error": "Enter a valid email address."}, None
+    if not password_ok(password):
+        return 400, {"error": "Passwords need at least 8 characters."}, None
+    if account_for_player(pid):
+        return 400, {"error": "This player already has an account. Sign in instead."}, None
+    if db("SELECT 1 FROM accounts WHERE email=?", (email,)):
+        return 400, {"error": "That email already has an account. Sign in instead."}, None
+    salt, digest = hash_password(password)
+    db("INSERT INTO accounts VALUES (?,?,?,?,?)", (email, pid, salt, digest, int(time.time())), write=True)
+    return 200, account_payload(pid), new_player_session(pid)
+
+
+def handle_account_login(body, ip):
+    if too_many_attempts(PLAYER_FAILED, ip):
+        return 429, {"error": "Too many attempts. Try again in 15 minutes."}, None
+    email = clean_email(body.get("email"))
+    password = str(body.get("password", ""))
+    row = db("SELECT player, salt, pw FROM accounts WHERE email=?", (email,)) if email else None
+    ok = False
+    if row:
+        _, digest = hash_password(password, row[0][1])
+        ok = hmac.compare_digest(digest, row[0][2])
+    if not ok:
+        note_failure(PLAYER_FAILED, ip)
+        return 401, {"error": "Wrong email or password."}, None
+    pid = row[0][0]
+    return 200, account_payload(pid), new_player_session(pid)
+
+
+def handle_account_logout(token):
+    if token:
+        db("DELETE FROM player_sessions WHERE token=?", (token,), write=True)
+    return 200, {"ok": True}
+
+
+def handle_account_password(body, pid):
+    if not pid or not account_for_player(pid):
+        return 401, {"error": "Sign in first."}
+    current = str(body.get("current", ""))
+    new = str(body.get("password", ""))
+    if not password_ok(new):
+        return 400, {"error": "Passwords need at least 8 characters."}
+    row = db("SELECT salt, pw FROM accounts WHERE player=?", (pid,))
+    _, digest = hash_password(current, row[0][0])
+    if not hmac.compare_digest(digest, row[0][1]):
+        return 401, {"error": "Current password is wrong."}
+    salt, digest = hash_password(new)
+    db("UPDATE accounts SET salt=?, pw=? WHERE player=?", (salt, digest, pid), write=True)
+    return 200, {"ok": True}
 
 
 # ---------- Admin ----------
@@ -1000,6 +1207,13 @@ class Handler(BaseHTTPRequestHandler):
         sess = SESSIONS.get(token) or {}
         return sess.get("user")
 
+    def player_token(self):
+        cookie = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        return cookie["currach_player"].value if "currach_player" in cookie else ""
+
+    def signed_player(self):
+        return player_from_token(self.player_token())
+
     def send_json(self, code, obj, cookie=None):
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -1014,6 +1228,10 @@ class Handler(BaseHTTPRequestHandler):
     def session_cookie(self, token, max_age):
         secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
         return f"currach_admin={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
+
+    def player_cookie(self, token, max_age):
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        return f"currach_player={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
 
     def do_GET(self):
         url = urlparse(self.path)
@@ -1030,6 +1248,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(*admin_overview())
             if path == "/api/admin/questions":
                 return self.send_json(*admin_questions())
+            if path == "/api/admin/suggestions":
+                return self.send_json(*admin_suggestions())
             m = re.fullmatch(r"/api/admin/day/(\d+)", path)
             if m:
                 return self.send_json(*admin_day(int(m.group(1))))
@@ -1049,6 +1269,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(*handle_archive())
         if path == "/api/me":
             return self.send_json(*handle_me(qs.get("player", [""])[0]))
+        if path == "/api/account":
+            return self.send_json(200, account_payload(self.signed_player()))
+        m = re.fullmatch(r"/api/progress/(\d+)", path)
+        if m:
+            return self.send_json(*handle_progress(int(m.group(1)), qs.get("player", [""])[0]))
+        if path == "/api/stats":
+            return self.send_json(*handle_stats(qs.get("player", [""])[0]))
         if path == "/api/leagues":
             return self.send_json(*handle_leagues(qs.get("player", [""])[0]))
         m = re.fullmatch(r"/api/league/([A-Za-z0-9]{4,8})", path)
@@ -1073,6 +1300,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(*handle_miss(body))
         if path == "/api/me":
             return self.send_json(*handle_set_name(body))
+        if path == "/api/account/register":
+            code, obj, token = handle_account_register(body, self.client_ip())
+            return self.send_json(code, obj, self.player_cookie(token, PLAYER_SESSION_SECONDS) if token else None)
+        if path == "/api/account/login":
+            code, obj, token = handle_account_login(body, self.client_ip())
+            return self.send_json(code, obj, self.player_cookie(token, PLAYER_SESSION_SECONDS) if token else None)
+        if path == "/api/account/logout":
+            handle_account_logout(self.player_token())
+            return self.send_json(200, {"ok": True}, self.player_cookie("", 0))
+        if path == "/api/account/password":
+            return self.send_json(*handle_account_password(body, self.signed_player()))
+        if path == "/api/suggest":
+            return self.send_json(*handle_suggest(body))
         if path == "/api/leagues":
             return self.send_json(*handle_create_league(body))
         if path == "/api/leagues/join":
@@ -1102,6 +1342,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(*admin_remove_user(body, self.admin_user()))
             if path == "/api/admin/password":
                 return self.send_json(*admin_change_password(body, self.admin_user()))
+            if path == "/api/admin/suggestion-status":
+                return self.send_json(*admin_suggestion_status(body))
         self.send_json(404, {"error": "not found"})
 
     def serve_static(self, path):

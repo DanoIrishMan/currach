@@ -67,6 +67,7 @@
       for (const o of document.querySelectorAll(".tab[data-tab]")) o.classList.toggle("active", o === t);
       for (const p of document.querySelectorAll(".tab-panel")) p.classList.toggle("hidden", p.id !== `tab-${t.dataset.tab}`);
       if (t.dataset.tab === "overview") loadOverview();
+      if (t.dataset.tab === "suggestions") loadSuggestions();
       if (t.dataset.tab === "users") loadUsers();
     };
   }
@@ -258,6 +259,28 @@
   };
 
   $("editor").addEventListener("click", (e) => { if (e.target === $("editor")) closeEditor(); });
+
+  // ---------- Suggestions ----------
+  async function loadSuggestions() {
+    const data = await api("/api/admin/suggestions");
+    const open = data.suggestions.filter((s) => s.status === "open");
+    const closed = data.suggestions.filter((s) => s.status !== "open");
+    const row = (s) => `
+      <article class="suggestion ${s.status === "open" ? "" : "done"}">
+        <p>${esc(s.text)}</p>
+        <div class="s">${esc(s.name || "Player")}${s.category ? " · " + esc(s.category) : ""} · ${new Date(s.created * 1000).toLocaleString("en-IE")}</div>
+        <button type="button" data-id="${s.id}" data-action="${s.status === "open" ? "dismiss" : "restore"}">${s.status === "open" ? "Dismiss" : "Restore"}</button>
+      </article>`;
+    $("suggestion-list").innerHTML = (open.length || closed.length)
+      ? `${open.map(row).join("") || "<p class='muted'>No open suggestions.</p>"}${closed.length ? `<h3>Dismissed</h3>${closed.map(row).join("")}` : ""}`
+      : "<p class='muted'>No suggestions yet.</p>";
+    for (const b of $("suggestion-list").querySelectorAll("button")) {
+      b.onclick = async () => {
+        await api("/api/admin/suggestion-status", { id: Number(b.dataset.id), action: b.dataset.action });
+        loadSuggestions();
+      };
+    }
+  }
 
   // ---------- Admin users ----------
   let me = "";

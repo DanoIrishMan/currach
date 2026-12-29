@@ -7,7 +7,7 @@
   <meta name="description" content="Currach: a daily Irish trivia voyage. Seven questions, 25 seconds each. The rarer your answer, the further you sail.">
   <title>Currach · the daily voyage</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛶</text></svg>">
-  <link rel="stylesheet" href="/style.css?v=4">
+  <link rel="stylesheet" href="/style.css?v=7">
 </head>
 <body>
   <div class="sky" aria-hidden="true"></div>
@@ -21,6 +21,7 @@
         <p class="tag">the daily voyage · <span lang="ga">turas an lae</span></p>
       </div>
       <div class="top-actions">
+        <button class="icon-btn" id="btn-account" aria-label="Account">👤</button>
         <button class="icon-btn" id="btn-leagues" aria-label="Leagues">🏆</button>
         <button class="icon-btn" id="btn-archive" aria-label="Past voyages">⚓</button>
       </div>
@@ -49,6 +50,7 @@
         <button class="primary" type="submit">That's me</button>
       </form>
       <p class="fine err" id="name-err"></p>
+      <p class="fine"><button type="button" class="linkish" id="btn-signin-name">Already have an account? Sign in</button></p>
     </section>
 
     <!-- Intro -->
@@ -64,6 +66,7 @@
       <div class="tier-strip" id="tier-strip"></div>
       <button class="primary" id="btn-start">Set sail</button>
       <p class="fine" id="intro-fine">Same seven questions for everyone. A new voyage every midnight, Irish time.</p>
+      <p class="fine"><button type="button" class="linkish" id="btn-account-intro">Save this player with an email, or sign in</button></p>
     </section>
 
     <!-- Play -->
@@ -81,12 +84,23 @@
       </form>
       <div class="feedback" id="feedback" aria-live="polite"></div>
       <div class="reveal hidden" id="reveal">
-        <div class="reveal-emoji" id="reveal-emoji"></div>
-        <div class="reveal-text">
-          <div class="reveal-answer" id="reveal-answer"></div>
-          <div class="reveal-creature" id="reveal-creature"></div>
+        <p class="reveal-kicker" id="reveal-kicker"></p>
+        <div class="reveal-tier">
+          <div class="reveal-emoji" id="reveal-emoji"></div>
+          <div class="reveal-text">
+            <div class="reveal-rarity" id="reveal-rarity"></div>
+            <div class="reveal-creature" id="reveal-creature"></div>
+          </div>
+          <div class="reveal-km" id="reveal-km"></div>
         </div>
-        <div class="reveal-km" id="reveal-km"></div>
+        <p class="reveal-quote" id="reveal-quote"></p>
+        <div class="reveal-card">
+          <div class="reveal-answer" id="reveal-answer"></div>
+          <div class="reveal-reached" id="reveal-reached"></div>
+        </div>
+        <div class="rarity-scale" id="rarity-scale"></div>
+        <p class="reveal-odds" id="reveal-odds"></p>
+        <button class="primary" type="button" id="btn-next">Next question</button>
       </div>
     </section>
 
@@ -104,6 +118,11 @@
         </div>
         <p class="fine" id="res-next"></p>
       </div>
+      <div class="card voyage-stats" id="voyage-stats"></div>
+      <button class="suggest-q" type="button" id="btn-suggest">
+        <span>Know a question with loads of answers?</span>
+        <b>Suggest a question</b>
+      </button>
       <div class="card stats" id="stats"></div>
       <h3 class="section-title">What Ireland said</h3>
       <div id="res-list"></div>
@@ -123,6 +142,43 @@
     <p>Seven questions at 100 km each make 700 km the furthest a voyage can go. Rarity is an estimate of how many players would give that answer, so it's worth the same to the first player of the day as to the last.</p>
     <h3>Leagues</h3>
     <p>A league is a table for family, friends or work. Start one and share its link; anyone who opens the link joins with their own name. The table shows today, this week and this month. Today's scores appear once you've finished today's voyage yourself. Only the day's own voyage counts, not one played later from the log.</p>
+    <h3>Accounts</h3>
+    <p>You can play without an account. Create one with an email and password if you want the same name, leagues and voyage history on another phone or computer. Create it on the device you already play on, so that player is the one saved.</p>
+  </dialog>
+
+  <!-- Account -->
+  <dialog id="dlg-account">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <div id="account-guest">
+      <h2>Account</h2>
+      <p class="fine left">An account keeps your name, leagues and voyages if you switch devices. Playing without one still works.</p>
+      <form id="account-login" class="stack-col">
+        <h3>Sign in</h3>
+        <input id="login-email" type="email" maxlength="120" placeholder="Email" aria-label="Email" autocomplete="username">
+        <input id="login-password" type="password" maxlength="72" placeholder="Password" aria-label="Password" autocomplete="current-password">
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+      <form id="account-register" class="stack-col">
+        <h3>Create an account</h3>
+        <p class="fine left">This saves the player on this device. Pick a name first if you haven't yet.</p>
+        <input id="register-email" type="email" maxlength="120" placeholder="Email" aria-label="Email for new account" autocomplete="username">
+        <input id="register-password" type="password" maxlength="72" placeholder="Password, at least 8 characters" aria-label="Password for new account" autocomplete="new-password">
+        <button class="ghost" type="submit">Create account</button>
+      </form>
+      <p class="fine err" id="account-err"></p>
+    </div>
+    <div id="account-user" class="hidden">
+      <h2>Account</h2>
+      <p class="fine left" id="account-email"></p>
+      <form id="account-password" class="stack-col">
+        <h3>Change password</h3>
+        <input id="account-current" type="password" maxlength="72" placeholder="Current password" aria-label="Current password" autocomplete="current-password">
+        <input id="account-new" type="password" maxlength="72" placeholder="New password" aria-label="New password" autocomplete="new-password">
+        <button class="ghost" type="submit">Change password</button>
+      </form>
+      <button class="ghost danger-btn" type="button" id="account-logout">Sign out</button>
+      <p class="fine err" id="account-user-err"></p>
+    </div>
   </dialog>
 
   <!-- Leagues -->
@@ -171,7 +227,21 @@
     <ul id="archive-list" class="archive"></ul>
   </dialog>
 
+  <dialog id="dlg-suggest">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <h2>Suggest a question</h2>
+    <p class="fine left">A question with lots of right answers works best. We'll look at it on the admin side.</p>
+    <form id="suggest-form" class="stack-col">
+      <select id="suggest-cat" aria-label="Category">
+        <option value="">Any category</option>
+      </select>
+      <textarea id="suggest-text" maxlength="180" rows="4" placeholder="Name a …" aria-label="Suggested question"></textarea>
+      <button class="primary" type="submit">Send suggestion</button>
+    </form>
+    <p class="fine err" id="suggest-err"></p>
+  </dialog>
+
   <div class="toast" id="toast"></div>
-  <script src="/app.js?v=4"></script>
+  <script src="/app.js?v=7"></script>
 </body>
 </html>

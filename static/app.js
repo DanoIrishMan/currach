@@ -2,16 +2,14 @@
   const $ = (id) => document.getElementById(id);
   const MISS = { emoji: "🌊", name: "The currach drifted", km: 0 };
 
-  const pid = (() => {
-    let id = localStorage.getItem("currach:pid");
-    if (!id) {
-      const b = new Uint8Array(16);
-      crypto.getRandomValues(b);
-      id = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-      localStorage.setItem("currach:pid", id);
-    }
-    return id;
-  })();
+  const newPid = () => {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  };
+  let pid = localStorage.getItem("currach:pid") || newPid();
+  localStorage.setItem("currach:pid", pid);
+  let accountEmail = "";
 
   let day = null;       // payload from server
   let state = null;     // { answers: [..7], started: [..7] }
@@ -33,8 +31,8 @@
 
   async function api(path, body) {
     const res = await fetch(path, body
-      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
-      : {});
+      ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+      : { credentials: "same-origin" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { status: res.status });
     return data;
@@ -138,6 +136,8 @@
     $("feedback").className = "feedback";
     $("reveal").classList.add("hidden");
     $("guess-form").classList.remove("hidden");
+    $("timer-fill").parentElement.classList.remove("hidden");
+    document.querySelector(".q-meta").classList.remove("hidden");
     $("guess").value = "";
     show("screen-play");
     setTimeout(() => $("guess").focus(), 30);
@@ -248,18 +248,41 @@
     f.append(wrap);
   }
 
+  function rarityNote(tier) {
+    if (tier >= 6) return "Hardly anyone gives this answer.";
+    if (tier >= 5) return "Very few players give this answer.";
+    if (tier >= 4) return "Not many players give this answer.";
+    if (tier >= 3) return "A fair few players give this answer.";
+    if (tier >= 2) return "Plenty of players give this answer.";
+    return "Lots of players give this answer.";
+  }
+
   function reveal(a) {
     $("guess-form").classList.add("hidden");
     $("feedback").textContent = "";
+    $("timer-fill").parentElement.classList.add("hidden");
+    document.querySelector(".q-meta").classList.add("hidden");
     const t = a.miss ? MISS : day.tiers[a.tier];
+    const km = kmOf(state);
     $("reveal").classList.remove("hidden");
     $("reveal").classList.toggle("miss", !!a.miss);
+    $("reveal-kicker").textContent = `Question ${slot + 1} of 7`;
     $("reveal-emoji").textContent = t.emoji;
+    $("reveal-rarity").textContent = a.miss ? "No distance" : `Rarity tier ${a.tier}`;
+    $("reveal-creature").textContent = a.miss ? "The currach drifted" : t.name;
+    $("reveal-km").textContent = a.miss ? "+0 km" : `+${t.km} km`;
+    $("reveal-quote").textContent = a.miss
+      ? "Time ran out, so the currach stayed where it was."
+      : `“${a.answer}” ${rarityNote(a.tier)}`;
     $("reveal-answer").textContent = a.miss ? "Time's up" : a.answer;
-    $("reveal-creature").textContent = a.miss ? "The currach drifted. No distance this time." : `You spotted a ${t.name}!`;
-    $("reveal-km").textContent = a.miss ? "+0" : `+${t.km} km`;
-    moveBoat(kmOf(state));
-    setTimeout(next, a.miss ? 1800 : 2000);
+    $("reveal-reached").textContent = `Reached ${km} km`;
+    $("rarity-scale").innerHTML = Object.entries(day.tiers).map(([tier, info]) =>
+      `<div class="${!a.miss && Number(tier) === a.tier ? "on" : ""}"><span class="e">${info.emoji}</span><span class="k">${info.km}</span></div>`
+    ).join("");
+    $("reveal-odds").textContent = a.miss ? "A missed question adds nothing." : `Given by ${t.odds}.`;
+    $("btn-next").textContent = slot === 6 ? "See results" : `Next question (${slot + 2} of 7)`;
+    moveBoat(km);
+    $("btn-next").focus();
   }
 
   // ---------- Results ----------
@@ -268,6 +291,13 @@
     const s = JSON.parse(localStorage.getItem("currach:stats") || "{}");
     s[day.day] = kmOf(state);
     localStorage.setItem("currach:stats", JSON.stringify(s));
+  }
+
+  async function loadStats() {
+    try {
+      const data = await api(`/api/stats?player=${pid}`);
+      localStorage.setItem("currach:stats", JSON.stringify(data.scores || {}));
+    } catch {}
   }
 
   function renderStats() {
@@ -291,6 +321,7 @@
   async function finish() {
     cancelAnimationFrame(timer);
     recordStats();
+    await loadStats();
     const km = kmOf(state);
     moveBoat(km, false);
     $("res-km").textContent = `${km} km`;
@@ -301,14 +332,71 @@
       : `You made it past ${r.name}.` + (r.next ? ` ${r.nextKm - km} km short of ${r.next}.` : "");
     $("res-trail").textContent = trail();
     renderStats();
+    renderVoyageStats(null);
     countdown();
     show("screen-results");
     try {
       const res = await api(`/api/results/${day.day}?player=${pid}`);
+      renderVoyageStats(res.spread);
       renderResults(res.results);
     } catch (e) {
       $("res-list").innerHTML = `<p class="fine">Couldn't load what everyone said: ${escapeHtml(e.message)}</p>`;
     }
+  }
+
+  function renderVoyageStats(spread) {
+    const km = kmOf(state);
+    const stops = day.route.stops.map((name) => `<span>${escapeHtml(name)}</span>`).join("");
+    let better = "Finish today's voyage to compare with everyone else.";
+    if (spread && spread.betterThan !== null && spread.players) {
+      better = spread.players === 1
+        ? "You're the first finished voyage so far."
+        : `Better than ${spread.betterThan}% of players`;
+    }
+    $("voyage-stats").innerHTML = `
+      <div class="spread">
+        ${spreadCurve(spread && spread.scores ? spread.scores : [km], km)}
+        <div class="spread-axis"><span>0</span><span>120</span><span>280</span><span>450</span><span>700</span></div>
+        <div class="spread-stops">${stops}</div>
+      </div>
+      <p class="better">${escapeHtml(better)}</p>
+      <div class="log-head"><h3>Voyage log</h3><span>Higher is rarer</span></div>
+      <div class="journey-log">
+        <div class="log-scale"><span>100</span><span>75</span><span>55</span><span>40</span><span>25</span><span>10</span></div>
+        <div class="log-cols">${state.answers.map((a, i) => {
+          const score = a && !a.miss ? a.km : 0;
+          const beast = a && !a.miss ? day.tiers[a.tier].emoji : MISS.emoji;
+          const h = Math.max(8, Math.round((score / 100) * 120));
+          return `<div class="log-col"><span class="km">${score}</span><span class="beast">${beast}</span><span class="stem" style="height:${h}px"></span><span class="n">${i + 1}</span></div>`;
+        }).join("")}</div>
+      </div>
+      <div class="animals">
+        <div class="animals-head"><h3>The creatures</h3></div>
+        ${Object.values(day.tiers).map((t) =>
+          `<div class="animal-row"><span>${t.emoji}</span><span>${escapeHtml(t.name)}</span><span class="k">${t.km} km</span><span class="o">${escapeHtml(t.odds)}</span></div>`
+        ).join("")}
+      </div>`;
+  }
+
+  function spreadCurve(scores, mine) {
+    const bins = Array(15).fill(0);
+    for (const km of scores) bins[Math.min(14, Math.max(0, Math.round(km / 50)))] += 1;
+    const peak = Math.max(...bins, 1);
+    const w = 640, h = 120, pad = 8;
+    const pts = bins.map((n, i) => {
+      const x = pad + (i / 14) * (w - pad * 2);
+      const y = h - pad - (n / peak) * (h - pad * 2);
+      return [x, y];
+    });
+    const line = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
+    const area = `${line} L${pts[pts.length - 1][0].toFixed(1)} ${h - pad} L${pts[0][0].toFixed(1)} ${h - pad} Z`;
+    const youX = pad + (Math.min(700, Math.max(0, mine)) / 700) * (w - pad * 2);
+    return `<svg viewBox="0 0 ${w} ${h + 18}" role="img" aria-label="Where your voyage sits among finished players">
+      <path d="${area}" fill="rgba(242,193,78,.35)"></path>
+      <path d="${line}" fill="none" stroke="#f2c14e" stroke-width="3"></path>
+      <circle cx="${youX.toFixed(1)}" cy="16" r="5" fill="#e9f5f2"></circle>
+      <text x="${youX.toFixed(1)}" y="12" text-anchor="middle" fill="#e9f5f2" font-size="11">YOU</text>
+    </svg>`;
   }
 
   function renderResults(results) {
@@ -405,6 +493,76 @@
     if (!playerName) { hello.classList.add("hidden"); return; }
     hello.textContent = `Fáilte, ${playerName}`;
     hello.classList.remove("hidden");
+  }
+
+  function clearDayState() {
+    const drop = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("currach:day:")) drop.push(k);
+    }
+    drop.forEach((k) => localStorage.removeItem(k));
+  }
+
+  async function restoreProgress() {
+    if (!day) return;
+    try {
+      const data = await api(`/api/progress/${day.day}?player=${pid}`);
+      const next = accountEmail
+        ? { answers: Array(7).fill(null), started: Array(7).fill(false) }
+        : (state || { answers: Array(7).fill(null), started: Array(7).fill(false) });
+      for (const play of data.plays) {
+        next.started[play.slot] = true;
+        next.answers[play.slot] = play.status === "correct"
+          ? { answer: play.answer, tier: play.tier, km: play.km }
+          : { miss: true, km: 0 };
+      }
+      if (accountEmail || data.plays.length) {
+        state = next;
+        saveState();
+      }
+    } catch {}
+    await loadStats();
+  }
+
+  function rememberPlayer(id, name) {
+    pid = id;
+    localStorage.setItem("currach:pid", pid);
+    if (name) {
+      playerName = name;
+      localStorage.setItem("currach:name", playerName);
+    }
+  }
+
+  function showAccount() {
+    $("account-err").textContent = "";
+    $("account-user-err").textContent = "";
+    $("account-guest").classList.toggle("hidden", !!accountEmail);
+    $("account-user").classList.toggle("hidden", !accountEmail);
+    $("account-email").textContent = accountEmail ? `Signed in as ${accountEmail}` : "";
+    $("dlg-account").showModal();
+  }
+
+  async function refreshAccount() {
+    try {
+      const me = await api("/api/account");
+      accountEmail = me.signedIn ? me.email : "";
+      if (me.signedIn && me.player) rememberPlayer(me.player, me.name);
+    } catch {
+      accountEmail = "";
+    }
+  }
+
+  async function useAccount(data) {
+    accountEmail = data.email || "";
+    rememberPlayer(data.player, data.name);
+    clearDayState();
+    $("dlg-account").close();
+    if (!day) return location.reload();
+    if (!playerName) return askName(false);
+    await restoreProgress();
+    greet();
+    await afterName();
   }
 
   function askName(changing) {
@@ -549,15 +707,17 @@
     state = loadState(day.day) || { answers: Array(7).fill(null), started: Array(7).fill(false) };
     renderTiers();
     drawMap();
+    await refreshAccount();
     try {
       const me = await api(`/api/me?player=${pid}`);
       if (me.name) {
         playerName = me.name;
         localStorage.setItem("currach:name", playerName);
-      } else if (playerName) {
+      } else if (playerName && !accountEmail) {
         await saveName(playerName);
       }
     } catch {}
+    await restoreProgress();
     if (!playerName) return askName(false);
     afterName();
   }
@@ -573,8 +733,33 @@
     }
   };
   $("btn-start").onclick = () => { $("btn-start").disabled = true; start(); };
+  $("btn-next").onclick = () => next();
   $("guess-form").onsubmit = (e) => { e.preventDefault(); submit($("guess").value); };
   $("btn-share").onclick = share;
+  $("btn-suggest").onclick = () => {
+    $("suggest-err").textContent = "";
+    $("suggest-cat").innerHTML = `<option value="">Any category</option>` + day.questions.map((q) =>
+      `<option value="${escapeHtml(q.cat)}">${escapeHtml(q.category)}</option>`).join("");
+    $("dlg-suggest").showModal();
+    setTimeout(() => $("suggest-text").focus(), 30);
+  };
+  $("suggest-form").onsubmit = async (e) => {
+    e.preventDefault();
+    $("suggest-err").textContent = "";
+    try {
+      await api("/api/suggest", {
+        player: pid,
+        day: day.day,
+        category: $("suggest-cat").value,
+        text: $("suggest-text").value,
+      });
+      $("suggest-text").value = "";
+      $("dlg-suggest").close();
+      toast("Suggestion sent");
+    } catch (err) {
+      $("suggest-err").textContent = err.message;
+    }
+  };
   $("btn-help").onclick = () => $("dlg-help").showModal();
   $("btn-archive").onclick = openArchive;
   $("btn-archive2").onclick = openArchive;
@@ -583,6 +768,64 @@
     openLeagues();
   };
   $("btn-leagues2").onclick = () => openLeagues();
+  $("btn-account").onclick = showAccount;
+  $("btn-account-intro").onclick = showAccount;
+  $("btn-signin-name").onclick = showAccount;
+  $("account-login").onsubmit = async (e) => {
+    e.preventDefault();
+    $("account-err").textContent = "";
+    try {
+      const data = await api("/api/account/login", {
+        email: $("login-email").value,
+        password: $("login-password").value,
+      });
+      $("login-password").value = "";
+      await useAccount(data);
+      toast("Signed in");
+    } catch (err) { $("account-err").textContent = err.message; }
+  };
+  $("account-register").onsubmit = async (e) => {
+    e.preventDefault();
+    $("account-err").textContent = "";
+    if (!playerName) {
+      $("dlg-account").close();
+      return askName(false);
+    }
+    try {
+      const data = await api("/api/account/register", {
+        player: pid,
+        email: $("register-email").value,
+        password: $("register-password").value,
+      });
+      $("register-password").value = "";
+      await useAccount(data);
+      toast("Account created");
+    } catch (err) { $("account-err").textContent = err.message; }
+  };
+  $("account-password").onsubmit = async (e) => {
+    e.preventDefault();
+    $("account-user-err").textContent = "";
+    try {
+      await api("/api/account/password", {
+        current: $("account-current").value,
+        password: $("account-new").value,
+      });
+      $("account-current").value = "";
+      $("account-new").value = "";
+      toast("Password changed");
+    } catch (err) { $("account-user-err").textContent = err.message; }
+  };
+  $("account-logout").onclick = async () => {
+    try { await api("/api/account/logout", {}); } catch {}
+    accountEmail = "";
+    playerName = "";
+    localStorage.removeItem("currach:name");
+    localStorage.removeItem("currach:stats");
+    clearDayState();
+    rememberPlayer(newPid(), "");
+    $("dlg-account").close();
+    askName(false);
+  };
   $("hello").onclick = () => askName(true);
   $("hello").style.cursor = "pointer";
   $("hello").title = "Change your name";
